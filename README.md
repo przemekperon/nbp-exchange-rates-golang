@@ -151,7 +151,7 @@ Sentinel errors: `ErrNoData`, `ErrNotFound`, `ErrBadRequest`, `ErrRateLimited`, 
 
 ## Context Support
 
-Every service method takes a `context.Context` as its first argument. Cancelling the context — or letting its deadline expire — aborts the in-flight HTTP request and any pending retry wait, and returns the context error to the caller.
+Every service method takes a `context.Context` as its first argument. Canceling the context — or letting its deadline expire — aborts the in-flight HTTP request and any pending retry wait, and returns the context error to the caller.
 
 ## Versioning
 

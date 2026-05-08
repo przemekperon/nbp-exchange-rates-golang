@@ -81,7 +81,7 @@
 // # Context and Cancellation
 //
 // Every method on every service takes a [context.Context] as its first
-// argument. Cancelling the context (or hitting its deadline) aborts the
+// argument. Canceling the context (or hitting its deadline) aborts the
 // in-flight HTTP request and any pending retry wait, and propagates the
 // context error to the caller.
 //
