@@ -97,10 +97,9 @@
 //
 // # Stability and Versioning
 //
-// This module follows [Semantic Versioning]. While the major version is 0
-// (v0.x), the public API may change in backwards-incompatible ways between
-// minor releases. Pin a specific version in your go.mod and consult
-// CHANGELOG.md before upgrading.
+// This module follows [Semantic Versioning]. Backwards-incompatible
+// changes are reserved for new major versions. Pin a specific version in
+// your go.mod and consult CHANGELOG.md before upgrading.
 //
 // [Semantic Versioning]: https://semver.org/
 package nbp

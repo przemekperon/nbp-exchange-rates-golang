@@ -14,7 +14,7 @@ Out of scope:
 
 ## Supported versions
 
-While the major version is `0` (pre-1.0), only the latest minor release receives fixes. Once `1.0.0` is published, this policy will be updated to specify a longer support window.
+The latest release of the current major version (currently `1.x`) receives security fixes. Older major versions are not supported. Please upgrade to the latest release before reporting an issue.
 
 ## Operational notes
 

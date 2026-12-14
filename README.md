@@ -159,7 +159,7 @@ Every service method takes a `context.Context` as its first argument. Canceling 
 
 ## Versioning
 
-This module follows [Semantic Versioning](https://semver.org/). While the major version is `0` (v0.x), the public API may change in backwards-incompatible ways between minor releases. Pin a specific version in your `go.mod` and consult [CHANGELOG.md](CHANGELOG.md) before upgrading.
+This module follows [Semantic Versioning](https://semver.org/). Backwards-incompatible changes are reserved for new major versions. Pin a specific version in your `go.mod` and consult [CHANGELOG.md](CHANGELOG.md) before upgrading.
 
 ## Testing
 
