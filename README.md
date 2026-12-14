@@ -117,14 +117,18 @@ See [pkg.go.dev](https://pkg.go.dev/github.com/przemekperon/nbp-exchange-rates-g
 
 The C-table response carries a `TradingDate` field on the table itself; per-quotation entries do not.
 
-## Limits
+Archival exchange-rate responses (e.g. 2002–2004) use `country` and numeric `symbol` fields instead of a localized `currency` name. `Rate` and `CurrencyRates` expose both sets of fields.
 
-NBP enforces two hard limits the client validates eagerly when possible:
+## Limits
 
 | Limit | Value | Constant |
 |-------|-------|----------|
 | Date range span | 93 days | `nbp.MaxRangeDays` |
-| `last N` count | 255 | `nbp.MaxLastN` |
+| `Tables.Last` (tables A and C) | 67 | `nbp.MaxTableLastN` |
+| `Tables.Last` (table B) | 14 | `nbp.MaxTableBLastN` |
+| `Rates.Last` / `Gold.Last` | 255 | `nbp.MaxLastN` |
+
+`Last` limits and reversed ranges are validated locally (`ErrInvalidArgument`). Date ranges longer than 93 days are rejected by NBP with `ErrBadRequest`.
 
 Date data goes back to 2002-01-02 for exchange rates and 2013-01-02 for gold prices.
 
@@ -151,7 +155,7 @@ Sentinel errors: `ErrNoData`, `ErrNotFound`, `ErrBadRequest`, `ErrRateLimited`, 
 
 ## Context Support
 
-Every service method takes a `context.Context` as its first argument. Canceling the context — or letting its deadline expire — aborts the in-flight HTTP request and any pending retry wait, and returns the context error to the caller.
+Every service method takes a `context.Context` as its first argument. Canceling the context — or letting its deadline expire — aborts any pending rate-limit or retry wait and the in-flight HTTP request, and returns the context error to the caller.
 
 ## Versioning
 

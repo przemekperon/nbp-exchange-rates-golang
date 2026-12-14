@@ -3,6 +3,7 @@ package nbp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,6 +42,34 @@ func TestTables_Current(t *testing.T) {
 	}
 	if tab.Rates[0].Code != "EUR" || tab.Rates[0].Mid != 4.2284 {
 		t.Errorf("unexpected rate[0]: %+v", tab.Rates[0])
+	}
+}
+
+func TestTables_ArchivalCountryAndSymbol(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{
+			"table": "A",
+			"no": "1/A/NBP/2002",
+			"effectiveDate": "2002-01-02",
+			"rates": [
+				{"country": "Australia", "symbol": "781", "code": "AUD", "mid": 2.0227}
+			]
+		}]`))
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv)
+	tab, err := c.Tables.Current(context.Background(), TableA)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	r := tab.Rates[0]
+	if r.Country != "Australia" || r.Symbol != "781" || r.Code != "AUD" {
+		t.Errorf("archival fields not parsed: %+v", r)
+	}
+	if r.Currency != "" {
+		t.Errorf("Currency should be empty for archival response, got %q", r.Currency)
 	}
 }
 
@@ -138,10 +167,53 @@ func TestTables_Last(t *testing.T) {
 func TestTables_Last_OutOfRange(t *testing.T) {
 	c := NewClient()
 	defer c.Close()
-	for _, n := range []int{0, -1, MaxLastN + 1, 9999} {
-		if _, err := c.Tables.Last(context.Background(), TableA, n); !errors.Is(err, ErrInvalidArgument) {
-			t.Errorf("Last(n=%d) expected ErrInvalidArgument, got %v", n, err)
+	cases := []struct {
+		table TableCode
+		n     int
+	}{
+		{TableA, 0},
+		{TableA, -1},
+		{TableA, MaxTableLastN + 1},
+		{TableC, MaxTableLastN + 1},
+		{TableB, MaxTableBLastN + 1},
+		{TableCode("a"), MaxTableLastN + 1},
+		{TableCode("b"), MaxTableBLastN + 1},
+		{TableCode("c"), MaxTableLastN + 1},
+		{TableA, 9999},
+	}
+	for _, tc := range cases {
+		if _, err := c.Tables.Last(context.Background(), tc.table, tc.n); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("Last(%s, n=%d) expected ErrInvalidArgument, got %v", tc.table, tc.n, err)
 		}
+	}
+}
+
+func TestTables_Last_AllowedLimitsPerTable(t *testing.T) {
+	cases := []struct {
+		table TableCode
+		n     int
+	}{
+		{TableA, MaxTableLastN},
+		{TableCode("a"), MaxTableLastN},
+		{TableC, MaxTableLastN},
+		{TableB, MaxTableBLastN},
+		{TableCode("b"), MaxTableBLastN},
+	}
+	for _, tc := range cases {
+		tc := tc
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			want := fmt.Sprintf("/exchangerates/tables/%s/last/%d", tc.table, tc.n)
+			if !strings.HasSuffix(r.URL.Path, want) {
+				t.Errorf("unexpected path: %s", r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
+		}))
+		c := newTestClient(t, srv)
+		if _, err := c.Tables.Last(context.Background(), tc.table, tc.n); err != nil {
+			t.Errorf("Last(%s, n=%d) unexpected error: %v", tc.table, tc.n, err)
+		}
+		srv.Close()
 	}
 }
 
