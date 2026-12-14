@@ -17,7 +17,15 @@ type CurrencyRates struct {
 	// from which these quotations were taken.
 	Table string `json:"table"`
 	// Currency is the human-readable, Polish-localized currency name.
-	Currency string `json:"currency"`
+	// Empty for archival responses that carry [CurrencyRates.Country]
+	// and [CurrencyRates.Symbol] instead.
+	Currency string `json:"currency,omitempty"`
+	// Country is the country name returned in archival responses, e.g.
+	// "USA". Modern responses leave this empty.
+	Country string `json:"country,omitempty"`
+	// Symbol is the numeric currency symbol returned in archival
+	// responses, e.g. "787". Modern responses leave this empty.
+	Symbol string `json:"symbol,omitempty"`
 	// Code is the ISO 4217 currency code (uppercase).
 	Code string `json:"code"`
 	// Quotations is the list of per-publication rates returned by NBP.
@@ -45,7 +53,8 @@ type Quotation struct {
 //
 // All methods are read-only. Pass one of [TableA], [TableB], [TableC] as the
 // table argument and an ISO 4217 currency code (e.g. "EUR", "USD") as code.
-// Codes are normalized to uppercase before being sent.
+// Codes are trimmed, normalized to uppercase, and validated as three ASCII
+// letters before being sent.
 //
 // Access this service through [Client.Rates]. See https://api.nbp.pl/ for
 // the upstream API reference.
@@ -131,8 +140,16 @@ func (s *RatesService) fetch(ctx context.Context, path string) (*CurrencyRates, 
 }
 
 func validateCode(code string) error {
-	if strings.TrimSpace(code) == "" {
-		return fmt.Errorf("%w: currency code is empty", ErrInvalidArgument)
+	normalized := normalizeCode(code)
+	if len(normalized) != 3 {
+		return fmt.Errorf("%w: currency code must be a 3-letter ISO 4217 code, got %q",
+			ErrInvalidArgument, code)
+	}
+	for i := 0; i < len(normalized); i++ {
+		if normalized[i] < 'A' || normalized[i] > 'Z' {
+			return fmt.Errorf("%w: currency code must contain only ASCII letters, got %q",
+				ErrInvalidArgument, code)
+		}
 	}
 	return nil
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestCheckResponse_Success(t *testing.T) {
@@ -34,6 +35,33 @@ func TestCheckResponse_NoDataMatchesErrNoData(t *testing.T) {
 	}
 	if errors.Is(err, ErrNotFound) {
 		t.Error("ErrNoData should not also match ErrNotFound")
+	}
+}
+
+func TestCheckResponse_ArchivalNoDataVariants(t *testing.T) {
+	for _, body := range []string{
+		"404 NotFound - Bark danych",
+		"404 NotFound - No data available",
+	} {
+		t.Run(body, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(body))
+			}))
+			defer srv.Close()
+
+			c := newTestClient(t, srv)
+
+			_, err := c.Tables.OnDate(context.Background(), TableA,
+				time.Date(2001, 1, 1, 0, 0, 0, 0, time.UTC))
+			if !errors.Is(err, ErrNoData) {
+				t.Errorf("expected ErrNoData for out-of-archive date, got %v", err)
+			}
+			if errors.Is(err, ErrNotFound) {
+				t.Error("ErrNoData should not also match ErrNotFound")
+			}
+		})
 	}
 }
 

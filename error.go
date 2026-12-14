@@ -11,20 +11,22 @@ import (
 // Sentinel errors mapped from NBP HTTP status codes. Use [errors.Is] to test
 // for them; for full response details use [errors.As] with [*ErrorResponse].
 var (
-	// ErrBadRequest is returned for HTTP 400 responses. NBP returns 400 for
-	// invalid table letters, ranges exceeding 93 days, and topCount values
-	// above 255.
+	// ErrBadRequest is returned for HTTP 400 responses — for example an
+	// invalid table letter, a date range exceeding 93 days, or malformed
+	// query parameters.
 	ErrBadRequest = errors.New("nbp: bad request")
 
-	// ErrNoData is returned when NBP responds 404 with the "Brak danych"
-	// (No data) body. This is a routine, expected condition (weekend,
-	// public holiday, no publication on the requested date) — distinct
-	// from a malformed-URL 404. Callers should branch on it explicitly.
+	// ErrNoData is returned when NBP responds 404 with a no-data body:
+	// "Brak danych", the out-of-archive variant "Bark danych / No data
+	// available", or an equivalent no-data message. This is a routine,
+	// expected condition (weekend, public holiday, date outside the
+	// archive, unknown currency) — distinct from a malformed-URL 404.
+	// Callers should branch on it explicitly.
 	ErrNoData = errors.New("nbp: no data for the requested date")
 
-	// ErrNotFound is returned for HTTP 404 responses that do not match the
-	// "Brak danych" body — typically a malformed date, an unknown path, or
-	// a server-side routing miss.
+	// ErrNotFound is returned for HTTP 404 responses that do not match a
+	// no-data body — typically a malformed date format, an unknown path,
+	// or a server-side routing miss.
 	ErrNotFound = errors.New("nbp: resource not found")
 
 	// ErrRateLimited is returned for HTTP 429 responses after the built-in
@@ -128,6 +130,12 @@ func trimErrorBody(s string) string {
 // isNoDataMessage reports whether the error body matches NBP's
 // "Brak danych" / "Not Found - Brak danych" pattern, which signals that no
 // publication exists for the requested date (rather than a routing miss).
+//
+// Out-of-archive dates are returned by NBP as
+// "404 NotFound - Bark danych / No data available" (sic, with the upstream
+// typo "Bark"), so both variants and the English phrase are recognized.
 func isNoDataMessage(msg string) bool {
-	return strings.Contains(msg, "Brak danych")
+	return strings.Contains(msg, "Brak danych") ||
+		strings.Contains(msg, "Bark danych") ||
+		strings.Contains(msg, "No data available")
 }

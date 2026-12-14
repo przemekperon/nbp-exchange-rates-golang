@@ -36,6 +36,32 @@ func TestRates_Current_TableA(t *testing.T) {
 	}
 }
 
+func TestRates_ArchivalCountryAndSymbol(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"table": "A", "country": "USA", "symbol": "787", "code": "USD",
+			"rates": [{"no":"1/A/NBP/2002","effectiveDate":"2002-01-02","mid":3.9480}]
+		}`))
+	}))
+	defer srv.Close()
+
+	c := newTestClient(t, srv)
+	cr, err := c.Rates.Current(context.Background(), TableA, "USD")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cr.Country != "USA" || cr.Symbol != "787" || cr.Code != "USD" {
+		t.Errorf("archival metadata not parsed: %+v", cr)
+	}
+	if cr.Currency != "" {
+		t.Errorf("Currency should be empty for archival response, got %q", cr.Currency)
+	}
+	if len(cr.Quotations) != 1 || cr.Quotations[0].Mid != 3.9480 {
+		t.Errorf("quotations wrong: %+v", cr.Quotations)
+	}
+}
+
 func TestRates_Current_TableC_HasBidAsk(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -144,6 +170,16 @@ func TestRates_EmptyCode(t *testing.T) {
 	c := NewClient()
 	defer c.Close()
 	for _, code := range []string{"", "  ", "\t"} {
+		if _, err := c.Rates.Current(context.Background(), TableA, code); !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("Current(code=%q) expected ErrInvalidArgument, got %v", code, err)
+		}
+	}
+}
+
+func TestRates_InvalidCodeFormat(t *testing.T) {
+	c := NewClient()
+	defer c.Close()
+	for _, code := range []string{"EURO", "US", "E1R", "U/D", "€€€"} {
 		if _, err := c.Rates.Current(context.Background(), TableA, code); !errors.Is(err, ErrInvalidArgument) {
 			t.Errorf("Current(code=%q) expected ErrInvalidArgument, got %v", code, err)
 		}

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,7 +45,7 @@ type Client struct {
 	httpClient *http.Client
 	userAgent  string
 
-	rateLimiter *time.Ticker
+	rateLimiter *rateLimiter
 
 	// Tables provides access to full exchange-rate tables (A/B/C).
 	// See [TablesService].
@@ -84,7 +85,9 @@ func WithBaseURL(baseURL string) Option {
 // default 30-second timeout.
 func WithHTTPClient(httpClient *http.Client) Option {
 	return func(c *Client) {
-		c.httpClient = httpClient
+		if httpClient != nil {
+			c.httpClient = httpClient
+		}
 	}
 }
 
@@ -105,12 +108,50 @@ func WithUserAgent(userAgent string) Option {
 // disable it.
 func WithRateLimit(interval time.Duration) Option {
 	return func(c *Client) {
-		if c.rateLimiter != nil {
-			c.rateLimiter.Stop()
-			c.rateLimiter = nil
-		}
+		c.rateLimiter = nil
 		if interval > 0 {
-			c.rateLimiter = time.NewTicker(interval)
+			c.rateLimiter = &rateLimiter{interval: interval}
+		}
+	}
+}
+
+// rateLimiter spaces out requests by at least interval. The first request is
+// sent immediately; subsequent requests wait for their slot. Waiting honors
+// context cancellation.
+type rateLimiter struct {
+	mu       sync.Mutex
+	interval time.Duration
+	next     time.Time
+}
+
+func (l *rateLimiter) wait(ctx context.Context) error {
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+
+		l.mu.Lock()
+		now := time.Now()
+		if !now.Before(l.next) {
+			if err := ctx.Err(); err != nil {
+				l.mu.Unlock()
+				return err
+			}
+			l.next = now.Add(l.interval)
+			l.mu.Unlock()
+			return nil
+		}
+		wait := l.next.Sub(now)
+		l.mu.Unlock()
+
+		timer := time.NewTimer(wait)
+		select {
+		case <-timer.C:
+			timer.Stop()
+			// Re-check context and the slot: another waiter may have taken it.
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
 		}
 	}
 }
@@ -129,7 +170,7 @@ func WithRateLimit(interval time.Duration) Option {
 //
 // Each opt is applied in order and may override any default. The returned
 // [Client] is ready for concurrent use; call [Client.Close] when done to
-// release the optional rate-limiter ticker.
+// release the optional rate-limiter state.
 func NewClient(opts ...Option) *Client {
 	baseURL, _ := url.Parse(defaultBaseURL)
 
@@ -151,13 +192,10 @@ func NewClient(opts ...Option) *Client {
 }
 
 // Close releases resources associated with the Client.
-// It stops the internal rate limiter ticker if one was enabled. After Close,
+// It disables the internal rate limiter if one was enabled. After Close,
 // the Client should not be used.
 func (c *Client) Close() {
-	if c.rateLimiter != nil {
-		c.rateLimiter.Stop()
-		c.rateLimiter = nil
-	}
+	c.rateLimiter = nil
 }
 
 // newRequest creates an API request. Path is joined with the base URL; the
@@ -187,10 +225,6 @@ func (c *Client) newRequest(ctx context.Context, method, path string) (*http.Req
 // Retry-After-aware retry, and retries server errors (5xx) with exponential
 // backoff (max 3 attempts).
 func (c *Client) do(req *http.Request, v interface{}) error {
-	if c.rateLimiter != nil {
-		<-c.rateLimiter.C
-	}
-
 	resp, err := c.executeWithRetry(req)
 	if err != nil {
 		return err
@@ -217,8 +251,9 @@ func (c *Client) do(req *http.Request, v interface{}) error {
 }
 
 // executeWithRetry performs the HTTP request with retry logic for 429 and 5xx.
+// Every attempt, including retries, goes through the optional rate limiter.
 func (c *Client) executeWithRetry(req *http.Request) (*http.Response, error) {
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doHTTP(req)
 	if err != nil {
 		return nil, fmt.Errorf("nbp: %s %s: request failed: %w",
 			req.Method, req.URL.Path, err)
@@ -238,7 +273,7 @@ func (c *Client) executeWithRetry(req *http.Request) (*http.Response, error) {
 		}
 
 		_ = resp.Body.Close()
-		resp, err = c.httpClient.Do(req)
+		resp, err = c.doHTTP(req)
 		if err != nil {
 			return nil, fmt.Errorf("nbp: %s %s: retry request failed: %w",
 				req.Method, req.URL.Path, err)
@@ -256,7 +291,7 @@ func (c *Client) executeWithRetry(req *http.Request) (*http.Response, error) {
 			}
 
 			_ = resp.Body.Close()
-			resp, err = c.httpClient.Do(req)
+			resp, err = c.doHTTP(req)
 			if err != nil {
 				return nil, fmt.Errorf("nbp: %s %s: retry request failed (attempt %d): %w",
 					req.Method, req.URL.Path, attempt+1, err)
@@ -273,15 +308,70 @@ func (c *Client) executeWithRetry(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// parseRetryAfter parses the Retry-After header value into a duration.
+func (c *Client) doHTTP(req *http.Request) (*http.Response, error) {
+	if c.rateLimiter != nil {
+		if err := c.rateLimiter.wait(req.Context()); err != nil {
+			return nil, err
+		}
+	}
+	return c.httpClient.Do(req)
+}
+
+// parseRetryAfter parses the Retry-After header value into a duration. It
+// accepts both delay-seconds and HTTP-date forms (RFC 9110) and caps the
+// result at [maxRetryAfterWait].
 func parseRetryAfter(val string) time.Duration {
+	val = strings.TrimSpace(val)
 	if val == "" {
 		return time.Second
 	}
 
-	if seconds, err := strconv.Atoi(val); err == nil {
-		return time.Duration(seconds) * time.Second
+	if isIntegerLiteral(val) {
+		seconds, err := strconv.ParseInt(val, 10, 64)
+		switch {
+		case err == nil:
+			if seconds <= 0 {
+				return 0
+			}
+			if seconds > int64(maxRetryAfterWait/time.Second) {
+				return maxRetryAfterWait
+			}
+			return time.Duration(seconds) * time.Second
+		case strings.HasPrefix(val, "-"):
+			return 0
+		default:
+			return maxRetryAfterWait
+		}
+	}
+
+	if t, err := http.ParseTime(val); err == nil {
+		wait := time.Until(t)
+		if wait <= 0 {
+			return 0
+		}
+		if wait > maxRetryAfterWait {
+			return maxRetryAfterWait
+		}
+		return wait
 	}
 
 	return time.Second
+}
+
+func isIntegerLiteral(s string) bool {
+	if s == "" {
+		return false
+	}
+	if s[0] == '+' || s[0] == '-' {
+		s = s[1:]
+		if s == "" {
+			return false
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -34,8 +35,18 @@ const (
 const MaxRangeDays = 93
 
 // MaxLastN is the largest allowed value for the "last N publications"
-// queries. Exceeding it produces a 400 ([ErrBadRequest]).
+// queries on [RatesService] and [GoldService]. Larger values return
+// [ErrInvalidArgument] locally without issuing a request.
 const MaxLastN = 255
+
+// MaxTableLastN is the largest allowed value for [TablesService.Last] on
+// tables A and C. Table B publications are larger and NBP limits that query
+// to [MaxTableBLastN].
+const MaxTableLastN = 67
+
+// MaxTableBLastN is the largest allowed value for [TablesService.Last] on
+// table B.
+const MaxTableBLastN = 14
 
 // ErrInvalidArgument is returned by methods that validate their arguments
 // before issuing a request — for example, an empty currency code or a
@@ -65,11 +76,22 @@ type Table struct {
 
 // Rate is one currency entry within a [Table]. Tables A/B populate [Rate.Mid];
 // table C populates [Rate.Bid] and [Rate.Ask].
+//
+// Archival publications (e.g. 2002–2004) use the country and numeric symbol
+// fields instead of the localized currency name; in such responses
+// [Rate.Currency] is empty and [Rate.Country] and [Rate.Symbol] are populated.
 type Rate struct {
 	// Currency is the human-readable currency name, e.g. "euro" or
 	// "dolar amerykański". The names come from NBP and are localized in
-	// Polish.
-	Currency string `json:"currency"`
+	// Polish. Empty for archival responses that carry [Rate.Country]
+	// instead.
+	Currency string `json:"currency,omitempty"`
+	// Country is the country name returned in archival publications, e.g.
+	// "Australia". Modern responses leave this empty.
+	Country string `json:"country,omitempty"`
+	// Symbol is the numeric currency symbol returned in archival
+	// publications, e.g. "781". Modern responses leave this empty.
+	Symbol string `json:"symbol,omitempty"`
 	// Code is the ISO 4217 currency code, e.g. "EUR" or "USD".
 	Code string `json:"code"`
 	// Mid is the average (midpoint) rate. Set for tables A and B.
@@ -114,16 +136,29 @@ func (s *TablesService) OnDate(ctx context.Context, table TableCode, date time.T
 		fmt.Sprintf("/exchangerates/tables/%s/%s", table, FormatDate(date)))
 }
 
-// Last returns the most recent n publications, oldest first. n must be in
-// the range [1, MaxLastN]; values outside that range return
-// [ErrInvalidArgument] without issuing a request.
+// Last returns the most recent n publications, oldest first. NBP caps n at
+// [MaxTableLastN] for tables A and C and at [MaxTableBLastN] for table B;
+// values outside the allowed range return [ErrInvalidArgument] without
+// issuing a request.
 func (s *TablesService) Last(ctx context.Context, table TableCode, n int) ([]Table, error) {
-	if n < 1 || n > MaxLastN {
-		return nil, fmt.Errorf("%w: n must be in [1, %d], got %d",
-			ErrInvalidArgument, MaxLastN, n)
+	limit := maxLastForTable(table)
+	if n < 1 || n > limit {
+		return nil, fmt.Errorf("%w: n must be in [1, %d] for table %s, got %d",
+			ErrInvalidArgument, limit, table, n)
 	}
 	return s.fetchList(ctx,
 		fmt.Sprintf("/exchangerates/tables/%s/last/%d", table, n))
+}
+
+func maxLastForTable(table TableCode) int {
+	switch TableCode(strings.ToUpper(strings.TrimSpace(string(table)))) {
+	case TableB:
+		return MaxTableBLastN
+	case TableA, TableC:
+		return MaxTableLastN
+	default:
+		return MaxLastN
+	}
 }
 
 // Range returns publications between from and to (inclusive). The span must

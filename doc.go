@@ -33,13 +33,23 @@
 //     Published every business day. The C-table response carries an
 //     additional tradingDate field at the table level (not per-currency).
 //
+// Archival exchange-rate responses (e.g. 2002–2004) carry country and numeric
+// symbol fields instead of a localized currency name; [Rate] and
+// [CurrencyRates] expose both representations.
+//
 // # Limits
 //
-// NBP enforces two hard limits on date-bound queries:
+// NBP enforces hard limits on date-bound and "last N" queries:
 //
 //   - Date ranges (start/end) are capped at 93 days. Larger ranges return
-//     HTTP 400.
-//   - The "last N" topCount cannot exceed 255. Larger values return HTTP 400.
+//     HTTP 400 ([ErrBadRequest]).
+//   - [TablesService.Last] accepts at most 67 publications for tables A and C
+//     ([MaxTableLastN]) and 14 for table B ([MaxTableBLastN]).
+//   - [RatesService.Last] and [GoldService.Last] accept at most 255 ([MaxLastN]).
+//
+// [TablesService.Last], [RatesService.Last], and [GoldService.Last] validate
+// these limits locally and return [ErrInvalidArgument] without issuing a
+// request.
 //
 // Historical data goes back to 2002-01-02 for exchange rates and 2013-01-02
 // for gold prices.
@@ -81,9 +91,9 @@
 // # Context and Cancellation
 //
 // Every method on every service takes a [context.Context] as its first
-// argument. Canceling the context (or hitting its deadline) aborts the
-// in-flight HTTP request and any pending retry wait, and propagates the
-// context error to the caller.
+// argument. Canceling the context (or hitting its deadline) aborts any
+// pending rate-limit or retry wait and the in-flight HTTP request, and
+// propagates the context error to the caller.
 //
 // # Stability and Versioning
 //
