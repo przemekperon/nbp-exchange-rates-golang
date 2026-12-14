@@ -37,7 +37,7 @@ func main() {
 		return
 	}
 
-	var minP, maxP float64 = prices[0].Price, prices[0].Price
+	minP, maxP := prices[0].Price, prices[0].Price
 	for _, p := range prices {
 		if p.Price < minP {
 			minP = p.Price

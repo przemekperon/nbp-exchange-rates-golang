@@ -1,10 +1,11 @@
+version: "2"
+
 run:
   timeout: 5m
 
 linters:
   enable:
     - errcheck
-    - gosimple
     - govet
     - ineffassign
     - staticcheck
@@ -13,16 +14,19 @@ linters:
     - misspell
     - unconvert
     - unparam
+  settings:
+    misspell:
+      locale: US
+
+formatters:
+  enable:
     - gofmt
     - goimports
-
-linters-settings:
-  misspell:
-    locale: US
-  goimports:
-    local-prefixes: github.com/przemekperon/nbp-exchange-rates-golang
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/przemekperon/nbp-exchange-rates-golang
 
 issues:
-  exclude-use-default: false
   max-issues-per-linter: 0
   max-same-issues: 0
