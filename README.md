@@ -10,6 +10,11 @@ Go client library for the [NBP Web API](https://api.nbp.pl/) — official exchan
 
 ## Features
 
+## Related projects
+
+- [infakt-go-sdk](https://github.com/przemekperon/infakt-go-sdk) - Go client for the inFakt invoicing and accounting API.
+- [infakt-dnu-r-raport](https://github.com/przemekperon/infakt-dnu-r-raport) - CLI that uses this library to convert invoice amounts to PLN for a DNU-R report.
+
 - Read access to exchange-rate tables A, B, C (current, today, on-date, last N, date range)
 - Read access to single-currency rates with table-aware Bid/Ask/Mid fields
 - Read access to NBP gold-price quotations
